@@ -1,0 +1,1463 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tic-Tac-Toe 3D | 4-Piece FIFO Strategy</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      transition: background-color 0.35s ease, color 0.35s ease;
+    }
+
+    /* Subtle Dot Matrix Background */
+    .bg-grid-dark {
+      background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    .bg-grid-light {
+      background-image: radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* ============================================================================
+       3D BOARD PERSPECTIVE, IDLE FLOAT & TACTILE DEPTH
+       ============================================================================ */
+    .board-3d-stage {
+      perspective: 1100px;
+    }
+
+    @keyframes idleFloat3D {
+      0%, 100% {
+        transform: rotateX(2deg) rotateY(-2deg) translateY(0px);
+      }
+      50% {
+        transform: rotateX(-2deg) rotateY(2deg) translateY(-5px);
+      }
+    }
+
+    .board-3d-card {
+      transform-style: preserve-3d;
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
+      will-change: transform;
+    }
+
+    .board-3d-card.is-idle {
+      animation: idleFloat3D 6s ease-in-out infinite;
+    }
+
+    .cell-btn {
+      transform-style: preserve-3d;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+                  background-color 0.22s ease,
+                  border-color 0.22s ease,
+                  box-shadow 0.24s ease;
+    }
+
+    .cell-btn:not(:disabled):hover {
+      transform: translateZ(16px) scale(1.035);
+      box-shadow: 0 14px 26px -6px rgba(56, 189, 248, 0.26);
+    }
+
+    .cell-btn.turn-o-hover:not(:disabled):hover {
+      box-shadow: 0 14px 26px -6px rgba(251, 113, 133, 0.26);
+    }
+
+    .cell-btn:not(:disabled):active {
+      transform: translateZ(5px) scale(0.96);
+    }
+
+    /* 3D Spring Flip-In & Extrude Animation for Newly Placed Pieces */
+    @keyframes mark3dSpringIn {
+      0% {
+        opacity: 0;
+        transform: translateZ(-12px) scale(0.35) rotateY(-75deg) rotateX(25deg);
+      }
+      65% {
+        opacity: 1;
+        transform: translateZ(26px) scale(1.12) rotateY(10deg) rotateX(-5deg);
+      }
+      100% {
+        opacity: 1;
+        transform: translateZ(20px) scale(1) rotateY(0deg) rotateX(0deg);
+      }
+    }
+
+    .mark-3d-pop {
+      transform: translateZ(20px);
+      filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.32));
+      transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .mark-3d-enter {
+      animation: mark3dSpringIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* 3D Flip-Out Vanish Animation for 1st-In Piece in FIFO Mode */
+    @keyframes mark3dVanishOut {
+      0% {
+        opacity: 1;
+        transform: translateZ(20px) scale(1) rotateY(0deg);
+      }
+      100% {
+        opacity: 0;
+        transform: translateZ(-20px) scale(0.15) rotateY(120deg) rotateZ(45deg);
+      }
+    }
+
+    .mark-3d-vanish {
+      animation: mark3dVanishOut 0.34s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    }
+
+    /* SVG Stroke Drawing Animation */
+    @keyframes drawStroke {
+      to {
+        stroke-dashoffset: 0;
+      }
+    }
+
+    .draw-x-1 {
+      stroke-dasharray: 85;
+      stroke-dashoffset: 85;
+      animation: drawStroke 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .draw-x-2 {
+      stroke-dasharray: 85;
+      stroke-dashoffset: 85;
+      animation: drawStroke 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+    }
+
+    .draw-o {
+      stroke-dasharray: 215;
+      stroke-dashoffset: 215;
+      animation: drawStroke 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Next-to-Vanish Warning Pulse (4th Piece Placed) */
+    @keyframes pulseWarning3D {
+      0%, 100% {
+        opacity: 0.62;
+        transform: translateZ(14px) scale(0.95);
+      }
+      50% {
+        opacity: 0.34;
+        transform: translateZ(8px) scale(0.88);
+      }
+    }
+
+    .piece-next-vanish {
+      animation: pulseWarning3D 1.45s ease-in-out infinite;
+    }
+
+    /* Winning Celebration Levitation & Elevated 3D Laser Strike */
+    @keyframes winLevitate3D {
+      0%, 100% {
+        transform: translateZ(28px) scale(1.06);
+      }
+      50% {
+        transform: translateZ(38px) scale(1.14);
+      }
+    }
+
+    .win-cell-levitate {
+      transform: translateZ(22px) !important;
+      animation: winLevitate3D 1.3s ease-in-out infinite;
+    }
+
+    .draw-win-line {
+      stroke-dasharray: 420;
+      stroke-dashoffset: 420;
+      animation: drawStroke 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+    }
+
+    /* ============================================================================
+       TURN-REACTIVE PRECISION CURSOR, MAGNETIC RING & SPARK BURSTS
+       ============================================================================ */
+    @media (hover: hover) and (pointer: fine) {
+      body, button, a {
+        cursor: none !important;
+      }
+    }
+
+    .custom-cursor-dot {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate3d(-50%, -50%, 0);
+      transition: background-color 0.25s ease, transform 0.12s ease, opacity 0.2s ease;
+    }
+
+    .custom-cursor-ring {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 36px;
+      height: 36px;
+      border-radius: 9999px;
+      border: 2px solid rgba(56, 189, 248, 0.8);
+      pointer-events: none;
+      z-index: 9998;
+      transform: translate3d(-50%, -50%, 0);
+      transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                  height 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+                  border-color 0.25s ease,
+                  background-color 0.25s ease,
+                  box-shadow 0.25s ease,
+                  opacity 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.25);
+    }
+
+    .custom-cursor-ring.cursor-o {
+      box-shadow: 0 0 14px rgba(251, 113, 133, 0.25);
+    }
+
+    .custom-cursor-ring.cursor-hovering {
+      width: 52px;
+      height: 52px;
+      background-color: rgba(56, 189, 248, 0.12);
+    }
+
+    .custom-cursor-ring.cursor-hovering.cursor-o {
+      background-color: rgba(251, 113, 133, 0.14);
+    }
+
+    .custom-cursor-ring.cursor-cell-lock {
+      width: 58px;
+      height: 58px;
+      border-style: dashed;
+    }
+
+    .custom-cursor-ring.cursor-clicking {
+      width: 24px;
+      height: 24px;
+    }
+
+    @keyframes cursorShockwave {
+      0% {
+        width: 10px;
+        height: 10px;
+        opacity: 0.9;
+      }
+      100% {
+        width: 82px;
+        height: 82px;
+        opacity: 0;
+      }
+    }
+
+    .cursor-click-ripple {
+      position: fixed;
+      border-radius: 9999px;
+      border: 2px solid currentColor;
+      pointer-events: none;
+      z-index: 9997;
+      transform: translate(-50%, -50%);
+      animation: cursorShockwave 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes sparkFly {
+      0% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+      }
+      100% {
+        opacity: 0;
+        transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(0.2);
+      }
+    }
+
+    .cursor-spark {
+      position: fixed;
+      width: 5px;
+      height: 5px;
+      border-radius: 9999px;
+      pointer-events: none;
+      z-index: 9997;
+      animation: sparkFly 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-6 bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 bg-grid-light dark:bg-grid-dark relative overflow-x-hidden">
+
+  <!-- Ambient 3D Three.js Background Canvas -->
+  <canvas id="bgThreeCanvas" class="fixed inset-0 w-full h-full pointer-events-none z-0 opacity-70 dark:opacity-80"></canvas>
+
+  <!-- Custom Turn-Reactive Precision Cursor (Desktop Pointer Devices Only) -->
+  <div id="cursorDot" class="custom-cursor-dot hidden md:block opacity-0 bg-sky-400"></div>
+  <div id="cursorRing" class="custom-cursor-ring hidden md:flex opacity-0">
+    <span id="cursorTurnBadge" class="text-[10px] font-black tracking-tighter text-sky-400 select-none">X</span>
+  </div>
+
+  <!-- Main Application Wrapper -->
+  <main class="relative z-10 w-full max-w-md mx-auto flex flex-col gap-4 sm:gap-5">
+
+    <!-- Top Header & Utility Controls -->
+    <header class="flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/25 text-white font-black text-lg tracking-tighter select-none">
+          XO
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="text-lg sm:text-xl font-extrabold tracking-tight leading-none">Tic-Tac-Toe</h1>
+            <span class="px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/20">3D</span>
+          </div>
+          <p id="subtitleModeLabel" class="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">4-Piece FIFO Strategy</p>
+        </div>
+      </div>
+
+      <!-- Sound & Theme Buttons -->
+      <div class="flex items-center gap-2">
+        <button id="soundToggleBtn" type="button" aria-label="Toggle Sound Effects" title="Toggle Sound"
+          class="p-2.5 rounded-xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-sky-400/50 transition-all shadow-sm">
+          <!-- Sound On Icon -->
+          <svg id="iconSoundOn" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" />
+          </svg>
+          <!-- Sound Off Icon -->
+          <svg id="iconSoundOff" class="w-5 h-5 hidden text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+          </svg>
+        </button>
+
+        <button id="themeToggleBtn" type="button" aria-label="Toggle Color Theme" title="Toggle Dark/Light Theme"
+          class="p-2.5 rounded-xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-sky-400/50 transition-all shadow-sm">
+          <!-- Sun Icon (shown in dark mode) -->
+          <svg id="iconSun" class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="5" />
+            <path stroke-linecap="round" d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+          </svg>
+          <!-- Moon Icon (shown in light mode) -->
+          <svg id="iconMoon" class="w-5 h-5 hidden text-slate-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode & Rule Controls Bar -->
+    <section class="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md p-2.5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col gap-2">
+      <div class="grid grid-cols-2 gap-1.5 bg-slate-100/90 dark:bg-slate-950/70 p-1 rounded-xl">
+        <button id="modePvPBtn" type="button"
+          class="py-2 px-3 rounded-lg text-xs font-bold transition-all bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm">
+          2 Players (PvP)
+        </button>
+        <button id="modeAiBtn" type="button"
+          class="py-2 px-3 rounded-lg text-xs font-bold transition-all text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
+          vs Computer (AI)
+        </button>
+      </div>
+
+      <!-- Sub-controls: Rule Variant & AI Difficulty -->
+      <div class="flex items-center justify-between gap-2 px-1">
+        <!-- Rule Switcher (4-Piece FIFO vs Classic) -->
+        <button id="ruleToggleBtn" type="button"
+          class="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition-colors">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+          <span id="ruleToggleText">Rule: 4-Piece FIFO</span>
+        </button>
+
+        <!-- AI Difficulty Selector (visible only in AI mode) -->
+        <div id="aiDifficultyWrapper" class="hidden flex items-center gap-1 bg-slate-100 dark:bg-slate-950/70 p-0.5 rounded-lg">
+          <button id="diffEasyBtn" type="button"
+            class="px-2.5 py-1 rounded-md text-[11px] font-bold transition-all text-slate-500 dark:text-slate-400">
+            Casual
+          </button>
+          <button id="diffHardBtn" type="button"
+            class="px-2.5 py-1 rounded-md text-[11px] font-bold transition-all bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm">
+            Smart AI
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Player Turn HUD & Live 4-Pip Queue Counters -->
+    <section class="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md px-4 py-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between gap-2">
+      <!-- Player X Queue Pips -->
+      <div class="flex flex-col items-start gap-1">
+        <span class="text-[11px] font-extrabold uppercase tracking-wider text-sky-500">Player X</span>
+        <div id="pipsX" class="flex items-center gap-1">
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 transition-all"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 transition-all"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 transition-all"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 transition-all"></span>
+        </div>
+      </div>
+
+      <!-- Center Active Status Pill -->
+      <div id="statusBadge" class="px-3.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-500/25 text-sky-600 dark:text-sky-300 text-xs sm:text-sm font-extrabold tracking-tight text-center transition-all">
+        Player X's Turn
+      </div>
+
+      <!-- Player O Queue Pips -->
+      <div class="flex flex-col items-end gap-1">
+        <span id="playerOLabel" class="text-[11px] font-extrabold uppercase tracking-wider text-rose-500">Player O</span>
+        <div id="pipsO" class="flex items-center gap-1">
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 transition-all"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 transition-all"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 transition-all"></span>
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 transition-all"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Interactive 3D Game Board Stage -->
+    <section id="boardStage" class="board-3d-stage relative aspect-square w-full select-none">
+      <div id="boardCard" class="board-3d-card is-idle relative w-full h-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-md p-3 sm:p-4 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-2xl shadow-slate-300/60 dark:shadow-black/70">
+        <!-- 3x3 Grid -->
+        <div id="boardGrid" class="grid grid-cols-3 grid-rows-3 gap-2.5 sm:gap-3.5 w-full h-full" style="transform-style: preserve-3d;">
+          <!-- 9 Cells generated dynamically via JS -->
+        </div>
+
+        <!-- Elevated 3D SVG Winning Strike-Through Overlay -->
+        <svg id="winLineOverlay" viewBox="0 0 300 300" class="absolute inset-0 w-full h-full pointer-events-none p-3 sm:p-4 hidden" style="transform: translateZ(34px);">
+          <defs>
+            <filter id="laserGlow" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          <line id="winLineElement" x1="0" y1="0" x2="0" y2="0" stroke-width="11" stroke-linecap="round" filter="url(#laserGlow)" class="draw-win-line" />
+        </svg>
+      </div>
+    </section>
+
+    <!-- Scoreboard -->
+    <section class="grid grid-cols-3 gap-2.5">
+      <div class="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 text-center shadow-sm">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-sky-500">X Wins</p>
+        <p id="scoreXEl" class="text-xl sm:text-2xl font-black mt-0.5">0</p>
+      </div>
+      <div class="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 text-center shadow-sm">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Draws</p>
+        <p id="scoreDrawEl" class="text-xl sm:text-2xl font-black mt-0.5">0</p>
+      </div>
+      <div class="bg-white/85 dark:bg-slate-900/85 backdrop-blur-md p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 text-center shadow-sm">
+        <p id="scoreOLabelEl" class="text-[11px] font-bold uppercase tracking-wider text-rose-500">O Wins</p>
+        <p id="scoreOEl" class="text-xl sm:text-2xl font-black mt-0.5">0</p>
+      </div>
+    </section>
+
+    <!-- Bottom Action Buttons -->
+    <footer class="grid grid-cols-2 gap-3">
+      <button id="newRoundBtn" type="button"
+        class="py-3 px-4 rounded-2xl font-bold text-sm bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white shadow-lg shadow-sky-500/25 active:scale-[0.98] transition-all">
+        New Round
+      </button>
+      <button id="resetScoresBtn" type="button"
+        class="py-3 px-4 rounded-2xl font-bold text-sm bg-white/85 dark:bg-slate-900/85 backdrop-blur-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-slate-800 shadow-sm active:scale-[0.98] transition-all">
+        Reset Scores
+      </button>
+    </footer>
+  </main>
+
+  <script>
+    /**
+     * ============================================================================
+     * WEB AUDIO SYNTHESIZER (Zero External Audio Dependencies)
+     * ============================================================================
+     */
+    class SoundFX {
+      constructor() {
+        this.enabled = true;
+        this.ctx = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          if (AudioContext) {
+            this.ctx = new AudioContext();
+          }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      playClick() {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(280, now + 0.055);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      }
+
+      playPlace(player) {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = player === 'X' ? 'triangle' : 'sine';
+        const baseFreq = player === 'X' ? 420 : 340;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, now + 0.12);
+
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.15);
+      }
+
+      playVanish() {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(460, now);
+        osc.frequency.exponentialRampToValueAtTime(140, now + 0.22);
+
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.23);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.24);
+      }
+
+      playWin() {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const notes = [523.25, 659.25, 783.99, 1046.5];
+        notes.forEach((freq, idx) => {
+          const now = this.ctx.currentTime + idx * 0.09;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.34);
+        });
+      }
+
+      playDraw() {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+
+        const notes = [360, 310];
+        notes.forEach((freq, idx) => {
+          const now = this.ctx.currentTime + idx * 0.14;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.11, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.25);
+        });
+      }
+    }
+
+    const sfx = new SoundFX();
+
+    /**
+     * ============================================================================
+     * GAME CONSTANTS & STATE
+     * ============================================================================
+     */
+    const MAX_PIECES_FIFO = 4;
+
+    const WIN_COMBINATIONS = [
+      { indices: [0, 1, 2], coords: [24, 50, 276, 50] },
+      { indices: [3, 4, 5], coords: [24, 150, 276, 150] },
+      { indices: [6, 7, 8], coords: [24, 250, 276, 250] },
+      { indices: [0, 3, 6], coords: [50, 24, 50, 276] },
+      { indices: [1, 4, 7], coords: [150, 24, 150, 276] },
+      { indices: [2, 5, 8], coords: [250, 24, 250, 276] },
+      { indices: [0, 4, 8], coords: [28, 28, 272, 272] },
+      { indices: [2, 4, 6], coords: [272, 28, 28, 272] },
+    ];
+
+    const state = {
+      board: Array(9).fill(null),
+      queues: { X: [], O: [] },
+      currentPlayer: 'X',
+      startingPlayer: 'X',
+      isFifoMode: true,
+      vsAI: false,
+      aiDifficulty: 'hard', // 'easy' | 'hard'
+      isGameOver: false,
+      isAiThinking: false,
+      winningCombo: null,
+      scores: { X: 0, O: 0, draws: 0 },
+    };
+
+    // DOM References
+    const boardGridEl = document.getElementById('boardGrid');
+    const winLineOverlayEl = document.getElementById('winLineOverlay');
+    const winLineElement = document.getElementById('winLineElement');
+    const statusBadgeEl = document.getElementById('statusBadge');
+    const pipsXEl = document.getElementById('pipsX');
+    const pipsOEl = document.getElementById('pipsO');
+    const scoreXEl = document.getElementById('scoreXEl');
+    const scoreOEl = document.getElementById('scoreOEl');
+    const scoreDrawEl = document.getElementById('scoreDrawEl');
+    const scoreOLabelEl = document.getElementById('scoreOLabelEl');
+    const playerOLabelEl = document.getElementById('playerOLabel');
+    const subtitleModeLabelEl = document.getElementById('subtitleModeLabel');
+
+    const modePvPBtn = document.getElementById('modePvPBtn');
+    const modeAiBtn = document.getElementById('modeAiBtn');
+    const ruleToggleBtn = document.getElementById('ruleToggleBtn');
+    const ruleToggleText = document.getElementById('ruleToggleText');
+    const aiDifficultyWrapper = document.getElementById('aiDifficultyWrapper');
+    const diffEasyBtn = document.getElementById('diffEasyBtn');
+    const diffHardBtn = document.getElementById('diffHardBtn');
+    const newRoundBtn = document.getElementById('newRoundBtn');
+    const resetScoresBtn = document.getElementById('resetScoresBtn');
+    const soundToggleBtn = document.getElementById('soundToggleBtn');
+    const themeToggleBtn = document.getElementById('themeToggleBtn');
+
+    /**
+     * ============================================================================
+     * 3D EXTRUDED SVG MARK GENERATORS
+     * ============================================================================
+     */
+    function getXSvg({ isPreview = false, isNextVanish = false, isEntering = false } = {}) {
+      const classes = [
+        'relative flex items-center justify-center w-full h-full pointer-events-none',
+        isPreview ? 'opacity-30 scale-90 transition-all duration-200' : 'mark-3d-pop',
+        isEntering ? 'mark-3d-enter' : '',
+        isNextVanish ? 'piece-next-vanish' : '',
+      ].join(' ');
+
+      return `
+        <div class="${classes}">
+          <svg viewBox="0 0 100 100" class="w-12 h-12 sm:w-16 sm:h-16 overflow-visible">
+            <!-- Extruded 3D Shadow Layer -->
+            <g transform="translate(0, 5)" opacity="0.28">
+              <line x1="22" y1="22" x2="78" y2="78" stroke="#0284c7" stroke-width="14" stroke-linecap="round" />
+              <line x1="78" y1="22" x2="22" y2="78" stroke="#0284c7" stroke-width="14" stroke-linecap="round" />
+            </g>
+            <!-- Main Foreground Stroke -->
+            <line x1="22" y1="22" x2="78" y2="78" stroke="#38bdf8" stroke-width="13" stroke-linecap="round" class="${isPreview ? '' : 'draw-x-1'}" />
+            <line x1="78" y1="22" x2="22" y2="78" stroke="#38bdf8" stroke-width="13" stroke-linecap="round" class="${isPreview ? '' : 'draw-x-2'}" />
+          </svg>
+          ${isNextVanish ? `<span class="absolute -bottom-1 px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/50 text-[9px] font-extrabold uppercase tracking-wider text-sky-400">1st Out</span>` : ''}
+        </div>
+      `;
+    }
+
+    function getOSvg({ isPreview = false, isNextVanish = false, isEntering = false } = {}) {
+      const classes = [
+        'relative flex items-center justify-center w-full h-full pointer-events-none',
+        isPreview ? 'opacity-30 scale-90 transition-all duration-200' : 'mark-3d-pop',
+        isEntering ? 'mark-3d-enter' : '',
+        isNextVanish ? 'piece-next-vanish' : '',
+      ].join(' ');
+
+      return `
+        <div class="${classes}">
+          <svg viewBox="0 0 100 100" class="w-12 h-12 sm:w-16 sm:h-16 overflow-visible">
+            <!-- Extruded 3D Shadow Layer -->
+            <circle cx="50" cy="55" r="32" fill="none" stroke="#be123c" stroke-width="14" opacity="0.28" />
+            <!-- Main Foreground Stroke -->
+            <circle cx="50" cy="50" r="32" fill="none" stroke="#fb7185" stroke-width="13" stroke-linecap="round" class="${isPreview ? '' : 'draw-o'}" />
+          </svg>
+          ${isNextVanish ? `<span class="absolute -bottom-1 px-1.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/50 text-[9px] font-extrabold uppercase tracking-wider text-rose-400">1st Out</span>` : ''}
+        </div>
+      `;
+    }
+
+    /**
+     * ============================================================================
+     * BOARD RENDERING & VISUAL UPDATES
+     * ============================================================================
+     */
+    function createBoardCells() {
+      boardGridEl.innerHTML = '';
+      for (let i = 0; i < 9; i++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.index = i;
+        btn.setAttribute('aria-label', `Board cell ${i + 1}`);
+        btn.className = [
+          'cell-btn relative rounded-2xl flex items-center justify-center p-2',
+          'bg-slate-100/90 dark:bg-slate-800/80 border-2 border-slate-200/80 dark:border-slate-700/70',
+          'hover:bg-white dark:hover:bg-slate-800 focus:outline-none',
+        ].join(' ');
+
+        // Hover ghost preview for empty cells
+        btn.addEventListener('mouseenter', () => {
+          if (state.isGameOver || state.isAiThinking || state.board[i] !== null) return;
+          btn.classList.toggle('turn-o-hover', state.currentPlayer === 'O');
+          btn.innerHTML = state.currentPlayer === 'X'
+            ? getXSvg({ isPreview: true })
+            : getOSvg({ isPreview: true });
+        });
+
+        btn.addEventListener('mouseleave', () => {
+          if (state.board[i] === null) {
+            btn.innerHTML = '';
+          }
+        });
+
+        btn.addEventListener('click', () => handleCellClick(i));
+        boardGridEl.appendChild(btn);
+      }
+    }
+
+    function refreshBoardVisuals(newlyPlacedIdx = -1) {
+      const cells = boardGridEl.children;
+      const nextVanishX = state.isFifoMode && !state.isGameOver && state.queues.X.length === MAX_PIECES_FIFO
+        ? state.queues.X[0]
+        : -1;
+      const nextVanishO = state.isFifoMode && !state.isGameOver && state.queues.O.length === MAX_PIECES_FIFO
+        ? state.queues.O[0]
+        : -1;
+
+      for (let i = 0; i < 9; i++) {
+        const cell = cells[i];
+        const mark = state.board[i];
+        const isWinningCell = state.winningCombo && state.winningCombo.indices.includes(i);
+        const isNextVanish = (mark === 'X' && i === nextVanishX) || (mark === 'O' && i === nextVanishO);
+        const isEntering = i === newlyPlacedIdx;
+
+        // Reset dynamic border/glow classes
+        cell.classList.remove(
+          'border-dashed',
+          'border-sky-400/60',
+          'border-rose-400/60',
+          'border-emerald-400',
+          'bg-emerald-500/10',
+          'dark:bg-emerald-500/15',
+          'win-cell-levitate',
+          'turn-o-hover'
+        );
+
+        if (mark === null) {
+          cell.disabled = state.isGameOver || state.isAiThinking;
+          if (!cell.matches(':hover')) {
+            cell.innerHTML = '';
+          }
+        } else {
+          cell.disabled = true;
+          cell.innerHTML = mark === 'X'
+            ? getXSvg({ isNextVanish, isEntering })
+            : getOSvg({ isNextVanish, isEntering });
+
+          if (isNextVanish) {
+            cell.classList.add('border-dashed', mark === 'X' ? 'border-sky-400/60' : 'border-rose-400/60');
+          }
+
+          if (isWinningCell) {
+            cell.classList.add('border-emerald-400', 'bg-emerald-500/10', 'dark:bg-emerald-500/15', 'win-cell-levitate');
+          }
+        }
+      }
+
+      updateQueuePips();
+    }2
+
+    function updateQueuePips() {
+      const renderPips = (container, count, activeColorClass, warnColorClass) => {
+        if (!state.isFifoMode) {
+          container.innerHTML = `<span class="text-[10px] font-semibold text-slate-400">Classic</span>`;
+          return;
+        }
+        let html = '';
+        for (let i = 0; i < MAX_PIECES_FIFO; i++) {
+          const filled = i < count;
+          const isFull = count === MAX_PIECES_FIFO;
+          const color = filled ? (isFull ? warnColorClass : activeColorClass) : 'bg-slate-200 dark:bg-slate-800';
+          html += `<span class="w-2.5 h-2.5 rounded-full ${color} transition-all duration-300"></span>`;
+        }
+        container.innerHTML = html;
+      };
+
+      renderPips(pipsXEl, state.queues.X.length, 'bg-sky-400 shadow-sm shadow-sky-400/50', 'bg-amber-400 animate-pulse');
+      renderPips(pipsOEl, state.queues.O.length, 'bg-rose-400 shadow-sm shadow-rose-400/50', 'bg-amber-400 animate-pulse');
+    }
+
+    function updateStatusBanner() {
+      statusBadgeEl.className = 'px-3.5 py-1.5 rounded-xl border text-xs sm:text-sm font-extrabold tracking-tight text-center transition-all';
+
+      if (state.isGameOver) {
+        if (state.winningCombo) {
+          const winner = state.board[state.winningCombo.indices[0]];
+          const winnerName = winner === 'O' && state.vsAI ? 'Smart AI (O)' : `Player ${winner}`;
+          statusBadgeEl.textContent = `${winnerName} Wins!`;
+          statusBadgeEl.classList.add('bg-emerald-500/15', 'border-emerald-500/35', 'text-emerald-600', 'dark:text-emerald-300');
+        } else {
+          statusBadgeEl.textContent = "It's a Draw!";
+          statusBadgeEl.classList.add('bg-amber-500/15', 'border-amber-500/35', 'text-amber-600', 'dark:text-amber-300');
+        }
+        return;
+      }
+
+      if (state.isAiThinking) {
+        statusBadgeEl.textContent = 'AI Thinking...';
+        statusBadgeEl.classList.add('bg-rose-500/15', 'border-rose-500/25', 'text-rose-600', 'dark:text-rose-300', 'animate-pulse');
+        return;
+      }
+
+      if (state.currentPlayer === 'X') {
+        statusBadgeEl.textContent = "Player X's Turn";
+        statusBadgeEl.classList.add('bg-sky-500/15', 'border-sky-500/25', 'text-sky-600', 'dark:text-sky-300');
+      } else {
+        statusBadgeEl.textContent = state.vsAI ? "AI (O)'s Turn" : "Player O's Turn";
+        statusBadgeEl.classList.add('bg-rose-500/15', 'border-rose-500/25', 'text-rose-600', 'dark:text-rose-300');
+      }
+    }
+
+    function updateScoreboardUI() {
+      scoreXEl.textContent = state.scores.X;
+      scoreOEl.textContent = state.scores.O;
+      scoreDrawEl.textContent = state.scores.draws;
+      playerOLabelEl.textContent = state.vsAI ? 'AI (O)' : 'Player O';
+      scoreOLabelEl.textContent = state.vsAI ? 'AI (O) Wins' : 'O Wins';
+    }
+
+    /**
+     * ============================================================================
+     * CORE 4-PIECE FIFO MOVE EXECUTION & WIN DETECTION
+     * ============================================================================
+     */
+    function checkWinner(board) {
+      for (const combo of WIN_COMBINATIONS) {
+        const [a, b, c] = combo.indices;
+        if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+          return combo;
+        }
+      }
+      return null;
+    }
+
+    function handleCellClick(index) {
+      if (state.isGameOver || state.isAiThinking || state.board[index] !== null) return;
+      executeMove(index);
+    }
+
+    function executeMove(index) {
+      const player = state.currentPlayer;
+      const playerQueue = state.queues[player];
+
+      // 4-Piece FIFO Rule: If player already has 4 pieces, animate and remove the 1st (oldest) piece
+      if (state.isFifoMode && playerQueue.length >= MAX_PIECES_FIFO) {
+        const oldestIndex = playerQueue.shift();
+        state.board[oldestIndex] = null;
+        sfx.playVanish();
+
+        const oldCell = boardGridEl.children[oldestIndex];
+        if (oldCell && oldCell.firstElementChild) {
+          oldCell.firstElementChild.classList.add('mark-3d-vanish');
+        }
+      } else {
+        sfx.playPlace(player);
+      }
+
+      // Place new piece
+      state.board[index] = player;
+      playerQueue.push(index);
+
+      // Check for victory
+      const winCombo = checkWinner(state.board);
+      if (winCombo) {
+        state.isGameOver = true;
+        state.winningCombo = winCombo;
+        state.scores[player] += 1;
+        sfx.playWin();
+        refreshBoardVisuals(index);
+        updateScoreboardUI();
+        updateStatusBanner();
+        showWinningLaser(winCombo, player);
+        updateCursorTheme();
+        return;
+      }
+
+      // Check for draw (only reachable in Classic mode)
+      if (!state.isFifoMode && state.board.every((cell) => cell !== null)) {
+        state.isGameOver = true;
+        state.scores.draws += 1;
+        sfx.playDraw();
+        refreshBoardVisuals(index);
+        updateScoreboardUI();
+        updateStatusBanner();
+        updateCursorTheme();
+        return;
+      }
+
+      // Switch turns
+      state.currentPlayer = player === 'X' ? 'O' : 'X';
+      refreshBoardVisuals(index);
+      updateStatusBanner();
+      updateCursorTheme();
+
+      // Trigger AI response if applicable
+      if (state.vsAI && state.currentPlayer === 'O' && !state.isGameOver) {
+        state.isAiThinking = true;
+        updateStatusBanner();
+        setTimeout(() => {
+          const aiMoveIndex = computeBestAiMove();
+          state.isAiThinking = false;
+          if (aiMoveIndex !== -1 && !state.isGameOver) {
+            executeMove(aiMoveIndex);
+          }
+        }, 420);
+      }
+    }
+
+    function showWinningLaser(combo, winner) {
+      const [x1, y1, x2, y2] = combo.coords;
+      winLineElement.setAttribute('x1', x1);
+      winLineElement.setAttribute('y1', y1);
+      winLineElement.setAttribute('x2', x2);
+      winLineElement.setAttribute('y2', y2);
+      winLineElement.setAttribute('stroke', winner === 'X' ? '#38bdf8' : '#fb7185');
+      winLineOverlayEl.classList.remove('hidden');
+    }
+
+    /**
+     * ============================================================================
+     * FIFO-AWARE MINIMAX AI WITH ALPHA-BETA PRUNING
+     * ============================================================================
+     */
+    function computeBestAiMove() {
+      const emptyIndices = [];
+      for (let i = 0; i < 9; i++) {
+        if (state.board[i] === null) emptyIndices.push(i);
+      }
+      if (emptyIndices.length === 0) return -1;
+
+      // Casual difficulty: 65% random move, 35% tactical
+      if (state.aiDifficulty === 'easy' && Math.random() < 0.65) {
+        return emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
+      }
+
+      let bestScore = -Infinity;
+      let bestMoves = [];
+      const maxDepth = state.isFifoMode ? 5 : 9;
+
+      for (const idx of emptyIndices) {
+        const sim = simulateMove(state.board, state.queues, 'O', idx);
+        const score = minimax(sim.board, sim.queues, 0, maxDepth, false, -Infinity, Infinity);
+        if (score > bestScore) {
+          bestScore = score;
+          bestMoves = [idx];
+        } else if (score === bestScore) {
+          bestMoves.push(idx);
+        }
+      }
+
+      return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+    }
+
+    function simulateMove(board, queues, player, index) {
+      const nextBoard = [...board];
+      const nextQueues = {
+        X: [...queues.X],
+        O: [...queues.O],
+      };
+
+      if (state.isFifoMode && nextQueues[player].length >= MAX_PIECES_FIFO) {
+        const removed = nextQueues[player].shift();
+        nextBoard[removed] = null;
+      }
+
+      nextBoard[index] = player;
+      nextQueues[player].push(index);
+      return { board: nextBoard, queues: nextQueues };
+    }
+
+    function minimax(board, queues, depth, maxDepth, isMaximizing, alpha, beta) {
+      const winCombo = checkWinner(board);
+      if (winCombo) {
+        const winner = board[winCombo.indices[0]];
+        return winner === 'O' ? 100 - depth : depth - 100;
+      }
+
+      if (!state.isFifoMode && board.every((c) => c !== null)) {
+        return 0;
+      }
+
+      if (depth >= maxDepth) {
+        return 0;
+      }
+
+      const emptyIndices = [];
+      for (let i = 0; i < 9; i++) {
+        if (board[i] === null) emptyIndices.push(i);
+      }
+
+      if (isMaximizing) {
+        let maxEval = -Infinity;
+        for (const idx of emptyIndices) {
+          const sim = simulateMove(board, queues, 'O', idx);
+          const evaluation = minimax(sim.board, sim.queues, depth + 1, maxDepth, false, alpha, beta);
+          maxEval = Math.max(maxEval, evaluation);
+          alpha = Math.max(alpha, evaluation);
+          if (beta <= alpha) break;
+        }
+        return maxEval;
+      } else {
+        let minEval = Infinity;
+        for (const idx of emptyIndices) {
+          const sim = simulateMove(board, queues, 'X', idx);
+          const evaluation = minimax(sim.board, sim.queues, depth + 1, maxDepth, true, alpha, beta);
+          minEval = Math.min(minEval, evaluation);
+          beta = Math.min(beta, evaluation);
+          if (beta <= alpha) break;
+        }
+        return minEval;
+      }
+    }
+
+    /**
+     * ============================================================================
+     * ROUND MANAGEMENT & UI EVENT LISTENERS
+     * ============================================================================
+     */
+    function startNewRound(alternateStarter = true) {
+      if (alternateStarter) {
+        state.startingPlayer = state.startingPlayer === 'X' ? 'O' : 'X';
+      }
+      state.board = Array(9).fill(null);
+      state.queues = { X: [], O: [] };
+      state.isGameOver = false;
+      state.isAiThinking = false;
+      state.winningCombo = null;
+      state.currentPlayer = state.startingPlayer;
+
+      winLineOverlayEl.classList.add('hidden');
+      createBoardCells();
+      refreshBoardVisuals();
+      updateStatusBanner();
+      updateCursorTheme();
+
+      // If AI starts the round
+      if (state.vsAI && state.currentPlayer === 'O') {
+        state.isAiThinking = true;
+        updateStatusBanner();
+        setTimeout(() => {
+          const aiMoveIndex = computeBestAiMove();
+          state.isAiThinking = false;
+          if (aiMoveIndex !== -1 && !state.isGameOver) {
+            executeMove(aiMoveIndex);
+          }
+        }, 420);
+      }
+    }
+
+    modePvPBtn.addEventListener('click', () => {
+      if (!state.vsAI) return;
+      sfx.playClick();
+      state.vsAI = false;
+      modePvPBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold transition-all bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm';
+      modeAiBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold transition-all text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+      aiDifficultyWrapper.classList.add('hidden');
+      state.scores = { X: 0, O: 0, draws: 0 };
+      state.startingPlayer = 'X';
+      updateScoreboardUI();
+      startNewRound(false);
+    });
+
+    modeAiBtn.addEventListener('click', () => {
+      if (state.vsAI) return;
+      sfx.playClick();
+      state.vsAI = true;
+      modeAiBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold transition-all bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm';
+      modePvPBtn.className = 'py-2 px-3 rounded-lg text-xs font-bold transition-all text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+      aiDifficultyWrapper.classList.remove('hidden');
+      state.scores = { X: 0, O: 0, draws: 0 };
+      state.startingPlayer = 'X';
+      updateScoreboardUI();
+      startNewRound(false);
+    });
+
+    diffEasyBtn.addEventListener('click', () => {
+      sfx.playClick();
+      state.aiDifficulty = 'easy';
+      diffEasyBtn.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition-all bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm';
+      diffHardBtn.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition-all text-slate-500 dark:text-slate-400';
+    });
+
+    diffHardBtn.addEventListener('click', () => {
+      sfx.playClick();
+      state.aiDifficulty = 'hard';
+      diffHardBtn.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition-all bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm';
+      diffEasyBtn.className = 'px-2.5 py-1 rounded-md text-[11px] font-bold transition-all text-slate-500 dark:text-slate-400';
+    });
+
+    ruleToggleBtn.addEventListener('click', () => {
+      sfx.playClick();
+      state.isFifoMode = !state.isFifoMode;
+      ruleToggleText.textContent = state.isFifoMode ? 'Rule: 4-Piece FIFO' : 'Rule: Classic Mode';
+      subtitleModeLabelEl.textContent = state.isFifoMode ? '4-Piece FIFO Strategy' : 'Classic 3x3 Rules';
+      startNewRound(false);
+    });
+
+    newRoundBtn.addEventListener('click', () => {
+      sfx.playClick();
+      startNewRound(true);
+    });
+
+    resetScoresBtn.addEventListener('click', () => {
+      sfx.playClick();
+      state.scores = { X: 0, O: 0, draws: 0 };
+      state.startingPlayer = 'X';
+      updateScoreboardUI();
+      startNewRound(false);
+    });
+
+    soundToggleBtn.addEventListener('click', () => {
+      sfx.enabled = !sfx.enabled;
+      if (sfx.enabled) sfx.playClick();
+      document.getElementById('iconSoundOn').classList.toggle('hidden', !sfx.enabled);
+      document.getElementById('iconSoundOff').classList.toggle('hidden', sfx.enabled);
+    });
+
+    themeToggleBtn.addEventListener('click', () => {
+      sfx.playClick();
+      const htmlEl = document.documentElement;
+      const isDark = htmlEl.classList.toggle('dark');
+      document.getElementById('iconSun').classList.toggle('hidden', !isDark);
+      document.getElementById('iconMoon').classList.toggle('hidden', isDark);
+    });
+
+    /**
+     * ============================================================================
+     * TURN-REACTIVE PRECISION CURSOR, MAGNETIC LOCK-ON & CLICK SPARKS
+     * ============================================================================
+     */
+    const cursorDotEl = document.getElementById('cursorDot');
+    const cursorRingEl = document.getElementById('cursorRing');
+    const cursorTurnBadgeEl = document.getElementById('cursorTurnBadge');
+
+    let mouseX = window.innerWidth / 2;
+    let mouseY = window.innerHeight / 2;
+    let ringX = mouseX;
+    let ringY = mouseY;
+    let magneticTarget = null;
+    let cursorVisible = false;
+
+    function updateCursorTheme() {
+      if (!cursorDotEl || !cursorRingEl) return;
+      const isO = state.currentPlayer === 'O';
+      const activeHex = state.isGameOver ? '#34d399' : isO ? '#fb7185' : '#38bdf8';
+      const ringBorder = state.isGameOver
+        ? 'rgba(52, 211, 153, 0.85)'
+        : isO
+        ? 'rgba(251, 113, 133, 0.85)'
+        : 'rgba(56, 189, 248, 0.85)';
+
+      cursorDotEl.style.backgroundColor = activeHex;
+      cursorRingEl.style.borderColor = ringBorder;
+      cursorRingEl.classList.toggle('cursor-o', isO && !state.isGameOver);
+      cursorTurnBadgeEl.textContent = state.isGameOver ? '★' : state.currentPlayer;
+      cursorTurnBadgeEl.style.color = activeHex;
+    }
+
+    function spawnCursorSparks(x, y, color) {
+      // Shockwave ring
+      const ripple = document.createElement('div');
+      ripple.className = 'cursor-click-ripple';
+      ripple.style.left = `${x}px`;
+      ripple.style.top = `${y}px`;
+      ripple.style.color = color;
+      document.body.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 560);
+
+      // 6 micro-sparks radiating outward
+      for (let i = 0; i < 6; i++) {
+        const angle = (Math.PI * 2 * i) / 6 + (Math.random() - 0.5) * 0.4;
+        const dist = 26 + Math.random() * 22;
+        const spark = document.createElement('div');
+        spark.className = 'cursor-spark';
+        spark.style.left = `${x}px`;
+        spark.style.top = `${y}px`;
+        spark.style.backgroundColor = color;
+        spark.style.setProperty('--tx', `${Math.cos(angle) * dist}px`);
+        spark.style.setProperty('--ty', `${Math.sin(angle) * dist}px`);
+        document.body.appendChild(spark);
+        setTimeout(() => spark.remove(), 500);
+      }
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+
+      if (!cursorVisible) {
+        cursorVisible = true;
+        cursorDotEl.classList.remove('opacity-0');
+        cursorRingEl.classList.remove('opacity-0');
+      }
+
+      cursorDotEl.style.left = `${mouseX}px`;
+      cursorDotEl.style.top = `${mouseY}px`;
+
+      const interactiveBtn = e.target.closest('button:not(:disabled)');
+      const isCell = interactiveBtn && interactiveBtn.classList.contains('cell-btn');
+
+      cursorRingEl.classList.toggle('cursor-hovering', Boolean(interactiveBtn));
+      cursorRingEl.classList.toggle('cursor-cell-lock', Boolean(isCell));
+      magneticTarget = isCell ? interactiveBtn : null;
+    });
+
+    document.addEventListener('mouseleave', () => {
+      cursorVisible = false;
+      cursorDotEl.classList.add('opacity-0');
+      cursorRingEl.classList.add('opacity-0');
+    });
+
+    window.addEventListener('mousedown', (e) => {
+      cursorRingEl.classList.add('cursor-clicking');
+      const sparkColor = state.isGameOver
+        ? '#34d399'
+        : state.currentPlayer === 'O'
+        ? '#fb7185'
+        : '#38bdf8';
+      spawnCursorSparks(e.clientX, e.clientY, sparkColor);
+    });
+
+    window.addEventListener('mouseup', () => {
+      cursorRingEl.classList.remove('cursor-clicking');
+    });
+
+    function animateCursorRing() {
+      let targetX = mouseX;
+      let targetY = mouseY;
+
+      // Subtle magnetic pull toward the center of hovered empty board cells
+      if (magneticTarget) {
+        const rect = magneticTarget.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        targetX = mouseX + (centerX - mouseX) * 0.35;
+        targetY = mouseY + (centerY - mouseY) * 0.35;
+      }
+
+      ringX += (targetX - ringX) * 0.22;
+      ringY += (targetY - ringY) * 0.22;
+      cursorRingEl.style.left = `${ringX}px`;
+      cursorRingEl.style.top = `${ringY}px`;
+      requestAnimationFrame(animateCursorRing);
+    }
+
+    /**
+     * ============================================================================
+     * 3D PERSPECTIVE BOARD TILT & THREE.JS AMBIENT 3D FLOATING X/O SCENE
+     * ============================================================================
+     */
+    const boardStageEl = document.getElementById('boardStage');
+    const boardCardEl = document.getElementById('boardCard');
+
+    boardStageEl.addEventListener('mousemove', (e) => {
+      boardCardEl.classList.remove('is-idle');
+      const rect = boardStageEl.getBoundingClientRect();
+      const relX = (e.clientX - rect.left) / rect.width - 0.5;
+      const relY = (e.clientY - rect.top) / rect.height - 0.5;
+      const rotateY = relX * 15;
+      const rotateX = -relY * 15;
+      boardCardEl.style.transform = `rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg)`;
+    });
+
+    boardStageEl.addEventListener('mouseleave', () => {
+      boardCardEl.style.transform = 'rotateX(0deg) rotateY(0deg)';
+      setTimeout(() => {
+        if (!boardStageEl.matches(':hover')) {
+          boardCardEl.classList.add('is-idle');
+        }
+      }, 180);
+    });
+
+    function initThreeJsBackdrop() {
+      const canvas = document.getElementById('bgThreeCanvas');
+      if (!canvas || typeof THREE === 'undefined') return;
+
+      try {
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.z = 16;
+
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+        // 3-Point Lighting for 3D X & O Sculptures
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+        scene.add(ambientLight);
+
+        const dirLightX = new THREE.DirectionalLight(0x38bdf8, 1.2);
+        dirLightX.position.set(10, 12, 14);
+        scene.add(dirLightX);
+
+        const dirLightO = new THREE.DirectionalLight(0xfb7185, 1.2);
+        dirLightO.position.set(-10, -12, 10);
+        scene.add(dirLightO);
+
+        const matX = new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          roughness: 0.28,
+          metalness: 0.3,
+          transparent: true,
+          opacity: 0.34,
+        });
+
+        const matO = new THREE.MeshStandardMaterial({
+          color: 0xfb7185,
+          roughness: 0.28,
+          metalness: 0.3,
+          transparent: true,
+          opacity: 0.34,
+        });
+
+        function create3DXMesh() {
+          const group = new THREE.Group();
+          const barGeo = new THREE.BoxGeometry(1.55, 0.34, 0.34);
+          const bar1 = new THREE.Mesh(barGeo, matX);
+          bar1.rotation.z = Math.PI / 4;
+          const bar2 = new THREE.Mesh(barGeo, matX);
+          bar2.rotation.z = -Math.PI / 4;
+          group.add(bar1, bar2);
+          return group;
+        }
+
+        function create3DOMesh() {
+          const torusGeo = new THREE.TorusGeometry(0.64, 0.18, 16, 36);
+          return new THREE.Mesh(torusGeo, matO);
+        }
+
+        const floatingPieces = [];
+        for (let i = 0; i < 18; i++) {
+          const type = i % 2 === 0 ? 'X' : 'O';
+          const mesh = type === 'X' ? create3DXMesh() : create3DOMesh();
+          mesh.position.set(
+            (Math.random() - 0.5) * 28,
+            (Math.random() - 0.5) * 19,
+            (Math.random() - 0.5) * 10 - 3
+          );
+          mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+          const scale = 0.6 + Math.random() * 0.8;
+          mesh.scale.set(scale, scale, scale);
+
+          scene.add(mesh);
+          floatingPieces.push({
+            mesh,
+            type,
+            rotSpeedX: (Math.random() - 0.5) * 0.012,
+            rotSpeedY: (Math.random() - 0.5) * 0.015,
+            floatOffset: Math.random() * Math.PI * 2,
+            baseY: mesh.position.y,
+          });
+        }
+
+        window.addEventListener('resize', () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        let clockTime = 0;
+        function animateThreeScene() {
+          requestAnimationFrame(animateThreeScene);
+          clockTime += 0.016;
+
+          // Smooth camera parallax tied to cursor coordinates
+          const targetCamX = ((mouseX / window.innerWidth) - 0.5) * 2.1;
+          const targetCamY = -((mouseY / window.innerHeight) - 0.5) * 1.6;
+          camera.position.x += (targetCamX - camera.position.x) * 0.05;
+          camera.position.y += (targetCamY - camera.position.y) * 0.05;
+          camera.lookAt(0, 0, 0);
+
+          // Highlight active player's 3D background shapes subtly
+          const targetOpacityX = state.currentPlayer === 'X' ? 0.44 : 0.22;
+          const targetOpacityO = state.currentPlayer === 'O' ? 0.44 : 0.22;
+          matX.opacity += (targetOpacityX - matX.opacity) * 0.06;
+          matO.opacity += (targetOpacityO - matO.opacity) * 0.06;
+
+          floatingPieces.forEach((item) => {
+            item.mesh.rotation.x += item.rotSpeedX;
+            item.mesh.rotation.y += item.rotSpeedY;
+            item.mesh.position.y = item.baseY + Math.sin(clockTime + item.floatOffset) * 0.5;
+          });
+
+          renderer.render(scene, camera);
+        }
+
+        animateThreeScene();
+      } catch (err) {
+        // Graceful fallback if WebGL is unavailable
+        console.warn('3D Backdrop skipped:', err);
+      }
+    }
+
+    // Bootstrap game, cursor tracker, and 3D scene
+    window.addEventListener('load', () => {
+      animateCursorRing();
+      initThreeJsBackdrop();
+    });
+
+    createBoardCells();
+    refreshBoardVisuals();
+    updateScoreboardUI();
+    updateStatusBanner();
+    updateCursorTheme();
+  </script>
+</body>
+</html>
